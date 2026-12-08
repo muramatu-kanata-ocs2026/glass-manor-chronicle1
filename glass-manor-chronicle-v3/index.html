@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>雨夜の硝子館 〜紅い鐘と四つの密室〜 v3 本格推理版</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Noto+Sans+JP:wght@400;500;700&family=Shippori+Mincho:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div id="app">
+    <div id="game-stage">
+      <!-- 背景レイヤー -->
+      <div id="scene-bg"></div>
+      <div id="scene-tint"></div>
+
+      <!-- 天候エフェクト層 (Canvas) -->
+      <canvas id="weather-canvas"></canvas>
+
+      <!-- ビネット・フラッシュ層 -->
+      <div id="vignette"></div>
+      <div id="flash-overlay"></div>
+
+      <!-- キャラクター立ち絵レイヤー -->
+      <div id="character-layer">
+        <div id="char-slot-left" class="char-slot"></div>
+        <div id="char-slot-center" class="char-slot"></div>
+        <div id="char-slot-right" class="char-slot"></div>
+      </div>
+
+      <!-- 探索ポイント層 -->
+      <div id="hotspots-layer" class="hidden"></div>
+
+      <!-- 容疑者選択オーバーレイ（聞き込みモード） -->
+      <div id="suspect-overlay" class="hidden">
+        <div class="suspect-grid" id="suspect-grid"></div>
+      </div>
+
+      <!-- 上部HUDバー -->
+      <header id="hud" class="hidden">
+        <div class="hud-left">
+          <span id="chapter-badge" class="badge">序章</span>
+          <span id="diff-badge" class="diff-badge">HARD</span>
+          <span id="location-label">硝子館・外観</span>
+        </div>
+
+        <div class="hud-center">
+          <div id="progress-pill" class="pill hidden">
+            <span>証拠 <strong id="clue-count">0</strong>/<span id="clue-total">8</span></span>
+            <span class="sep">|</span>
+            <span>証言 <strong id="testimony-count">0</strong>/<span id="testimony-total">3</span></span>
+          </div>
+          <div id="insight-gauge" class="pill hidden" title="推理対決の洞察力ゲージ">
+            <span class="gauge-label">洞察力</span>
+            <div id="insight-lamps" class="lamps"></div>
+          </div>
+        </div>
+
+        <div class="hud-right">
+          <button id="btn-notebook" class="hud-btn">探偵手帳</button>
+          <button id="btn-backlog" class="hud-btn">履歴</button>
+          <button id="btn-save" class="hud-btn">保存</button>
+          <button id="btn-audio" class="hud-btn" title="BGM・雨音の切替">🔊 音あり</button>
+        </div>
+      </header>
+
+      <!-- 探索モード下部ナビゲーション -->
+      <div id="explore-bar" class="hidden">
+        <div class="explore-hint" id="explore-hint">気になる箇所をクリックして調べよう</div>
+        <div class="explore-actions" id="explore-actions"></div>
+      </div>
+
+      <!-- 本格推理対決パネル（尋問／二証拠コンボ／時刻ロジック／つきつけ／指名） -->
+      <div id="deduction-panel" class="hidden">
+        <div class="deduction-header">
+          <div class="deduction-meta-row">
+            <div class="deduction-meta">
+              <span id="deduction-tag" class="deduction-tag">推理対決</span>
+              <span id="deduction-mode-tag" class="mode-tag">証言尋問</span>
+              <span id="deduction-step-label" class="deduction-step">STEP 1 / 4</span>
+            </div>
+            <div class="deduction-tools">
+              <button id="btn-deduction-hint" class="mini-tool-btn hidden">💡 ヒント</button>
+              <button id="btn-deduction-notebook" class="mini-tool-btn gold-outline">📖 探偵手帳を確認</button>
+            </div>
+          </div>
+          <h3 id="deduction-prompt">質問テキスト</h3>
+          <p id="deduction-subhint" class="deduction-subhint hidden"></p>
+        </div>
+
+        <!-- 1. 尋問（Cross-Examination）UI -->
+        <div id="cross-exam-area" class="hidden">
+          <div class="ce-card">
+            <div class="ce-top">
+              <span id="ce-speaker" class="ce-speaker">黒沢 誠司 の証言</span>
+              <div class="ce-dots" id="ce-dots"></div>
+              <span id="ce-counter" class="ce-counter">1 / 4</span>
+            </div>
+            <p id="ce-text" class="ce-text"></p>
+            <div id="ce-new-badge" class="ce-new-badge hidden">NEW 追及で判明</div>
+          </div>
+          <div class="ce-controls">
+            <button id="btn-ce-prev" class="nav-btn">◀ 前の証言</button>
+            <button id="btn-ce-press" class="nav-btn cyan">💬 ゆさぶる（追及）</button>
+            <button id="btn-ce-present" class="nav-btn crimson">⚡ この証言につきつける</button>
+            <button id="btn-ce-next" class="nav-btn">次の証言 ▶</button>
+          </div>
+        </div>
+
+        <!-- 2. 二証拠コンボバー -->
+        <div id="combo-bar" class="combo-bar hidden">
+          <div class="combo-slots">
+            <div id="combo-slot-1" class="combo-slot empty">証拠 ① 未選択</div>
+            <span class="combo-plus">＋</span>
+            <div id="combo-slot-2" class="combo-slot empty">証拠 ② 未選択</div>
+          </div>
+          <div class="combo-actions">
+            <button id="btn-combo-clear" class="nav-btn">リセット</button>
+            <button id="btn-combo-submit" class="nav-btn gold" disabled>⚡ 2つの証拠で立証する</button>
+          </div>
+        </div>
+
+        <!-- 3. 証拠フィルタ＆選択肢エリア -->
+        <div id="evidence-picker-area" class="hidden">
+          <div class="picker-topbar">
+            <div id="evidence-filter-bar" class="filter-bar"></div>
+            <button id="btn-ce-cancel-present" class="mini-tool-btn hidden">↩ 証言に戻る</button>
+          </div>
+          <div id="deduction-options" class="deduction-options"></div>
+        </div>
+
+        <!-- 4. 時刻・ロジック入力エリア -->
+        <div id="logic-input-area" class="hidden">
+          <div class="logic-card">
+            <div id="logic-label" class="logic-label">真の時刻を導き出せ（24時間表記 HH:MM）</div>
+            <div class="clock-input-row">
+              <input id="logic-text-input" type="text" maxlength="5" placeholder="23:15" autocomplete="off" />
+              <div class="clock-steppers">
+                <button class="step-btn" data-delta="-10">-10分</button>
+                <button class="step-btn" data-delta="-5">-5分</button>
+                <button class="step-btn" data-delta="-1">-1分</button>
+                <button class="step-btn" data-delta="1">+1分</button>
+                <button class="step-btn" data-delta="5">+5分</button>
+                <button class="step-btn" data-delta="10">+10分</button>
+              </div>
+            </div>
+            <div class="logic-submit-row">
+              <button id="btn-logic-submit" class="primary-btn">⚖ この推理で確定する</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 会話ウィンドウ -->
+      <div id="dialogue-box" class="hidden">
+        <div class="dialogue-topbar">
+          <div class="speaker-pill" id="speaker-pill">
+            <span id="speaker-name" class="speaker-name"></span>
+            <span id="speaker-role" class="speaker-role"></span>
+          </div>
+          <div class="dialogue-controls">
+            <button id="btn-auto" class="mini-btn" title="オート再生">AUTO</button>
+            <button id="btn-skip-text" class="mini-btn" title="会話ログを開く">LOG</button>
+          </div>
+        </div>
+        <p id="dialogue-text"></p>
+        <div class="dialogue-next">CLICK / ENTER ▼</div>
+      </div>
+
+      <!-- カットイン演出 -->
+      <div id="cutin-banner" class="hidden">
+        <div class="cutin-stripe">
+          <div id="cutin-sub" class="cutin-sub">CONTRADICTION</div>
+          <div id="cutin-main" class="cutin-main">そこだ！</div>
+        </div>
+      </div>
+
+      <!-- 章タイトル演出オーバーレイ -->
+      <div id="chapter-card" class="hidden">
+        <div class="chapter-card-inner">
+          <div id="cc-en" class="cc-en">CHAPTER I</div>
+          <div id="cc-num" class="cc-num">第1章</div>
+          <h2 id="cc-title" class="cc-title">紅の密室と止まった懐中時計</h2>
+          <div class="cc-line"></div>
+          <p id="cc-lead" class="cc-lead"></p>
+        </div>
+      </div>
+
+      <!-- 通知トースト -->
+      <div id="toast" class="hidden">
+        <div class="toast-icon">✦</div>
+        <div class="toast-body">
+          <div id="toast-label" class="toast-label">新たな証拠を記録</div>
+          <div id="toast-title" class="toast-title"></div>
+        </div>
+      </div>
+
+      <!-- タイトル画面 -->
+      <div id="title-screen">
+        <div class="title-glass">
+          <div class="title-ornament">HARDCORE MYSTERY VISUAL NOVEL — EDITION v3</div>
+          <h1 class="game-title">雨夜の硝子館</h1>
+          <p class="game-subtitle">〜 紅い鐘と四つの密室 〜</p>
+          <div class="title-divider"><span>❖</span></div>
+          <p class="title-lead">
+            「紅い鐘が三度鳴り終わる前に、私はこの館の誰かに殺される」<br />
+            偽証を崩す<strong>尋問</strong>、2つの証拠を繋ぐ<strong>コンボ立証</strong>、矛盾を逆算する<strong>時刻ロジック</strong>。<br />
+            全24種の証拠（ミスリード含む）から真実を導き出す本格長編推理アドベンチャー。
+          </p>
+
+          <!-- 難易度選択 -->
+          <div class="difficulty-selector">
+            <button id="btn-diff-hard" class="diff-btn active" data-diff="hard">
+              <span class="diff-title">🔥 本格推理（HARD）</span>
+              <span class="diff-desc">全証拠プール・ミスリード有・ヒントなし・厳格ゲージ</span>
+            </button>
+            <button id="btn-diff-normal" class="diff-btn" data-diff="normal">
+              <span class="diff-title">📖 ストーリー重視（NORMAL）</span>
+              <span class="diff-desc">章別絞り込み・ヒント閲覧可・洞察力+1</span>
+            </button>
+          </div>
+
+          <div class="title-buttons">
+            <button id="btn-start-new" class="primary-btn">はじめから捜査する</button>
+            <button id="btn-continue" class="secondary-btn">続きから（ロード）</button>
+            <button id="btn-chapters" class="secondary-btn">チャプター選択</button>
+            <button id="btn-gallery" class="secondary-btn">ギャラリー＆表情確認</button>
+          </div>
+          <div class="title-footer">
+            <span>全4章＋序章・全14ステップ推理対決・3種マルチED</span>
+            <span id="asset-status-badge" class="asset-badge">グラフィック確認中…</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 探偵手帳モーダル -->
+      <div id="notebook-modal" class="modal hidden">
+        <div class="modal-card">
+          <div class="modal-header">
+            <h2>探偵手帳 — 捜査資料ファイル</h2>
+            <button class="close-btn" data-close="notebook-modal">✕</button>
+          </div>
+          <div class="notebook-tabs">
+            <button class="tab-btn active" data-tab="clues">証拠品</button>
+            <button class="tab-btn" data-tab="testimonies">容疑者の証言</button>
+            <button class="tab-btn" data-tab="timeline">事件年表</button>
+            <button class="tab-btn" data-tab="profiles">人物ファイル</button>
+          </div>
+          <div id="notebook-content" class="notebook-content"></div>
+        </div>
+      </div>
+
+      <!-- バックログモーダル -->
+      <div id="backlog-modal" class="modal hidden">
+        <div class="modal-card">
+          <div class="modal-header">
+            <h2>会話履歴（バックログ）</h2>
+            <button class="close-btn" data-close="backlog-modal">✕</button>
+          </div>
+          <div id="backlog-content" class="notebook-content"></div>
+        </div>
+      </div>
+
+      <!-- セーブ＆ロードモーダル -->
+      <div id="save-modal" class="modal hidden">
+        <div class="modal-card modal-sm">
+          <div class="modal-header">
+            <h2 id="save-modal-title">セーブ / ロード</h2>
+            <button class="close-btn" data-close="save-modal">✕</button>
+          </div>
+          <div id="save-slots" class="notebook-content"></div>
+        </div>
+      </div>
+
+      <!-- チャプター選択モーダル -->
+      <div id="chapter-modal" class="modal hidden">
+        <div class="modal-card modal-sm">
+          <div class="modal-header">
+            <h2>チャプター選択</h2>
+            <button class="close-btn" data-close="chapter-modal">✕</button>
+          </div>
+          <div id="chapter-list" class="notebook-content"></div>
+        </div>
+      </div>
+
+      <!-- ギャラリー＆表情差分チェックモーダル -->
+      <div id="gallery-modal" class="modal hidden">
+        <div class="modal-card modal-lg">
+          <div class="modal-header">
+            <h2>立ち絵・表情差分ギャラリー ＆ 画像チェッカー</h2>
+            <button class="close-btn" data-close="gallery-modal">✕</button>
+          </div>
+          <div class="notebook-tabs" id="gallery-tabs">
+            <button class="gtab-btn active" data-gtab="chars">キャラクター表情差分</button>
+            <button class="gtab-btn" data-gtab="bgs">背景イラスト</button>
+            <button class="gtab-btn" data-gtab="checklist">ファイル配置チェック</button>
+          </div>
+          <div id="gallery-content" class="notebook-content"></div>
+        </div>
+      </div>
+
+      <!-- エンディング画面 -->
+      <div id="ending-screen" class="hidden">
+        <div class="ending-card">
+          <div id="ending-tag" class="ending-tag">TRUE END</div>
+          <h2 id="ending-title">硝子館の夜明け</h2>
+          <div class="title-divider"><span>❖</span></div>
+          <p id="ending-summary"></p>
+          <div id="ending-stats" class="ending-stats"></div>
+          <div class="ending-actions">
+            <button id="btn-retry-showdown" class="nav-btn gold hidden">この章の推理対決からやり直す</button>
+            <button id="btn-replay" class="primary-btn">タイトルへ戻る</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/assets.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/engine.js"></script>
+</body>
+</html>
